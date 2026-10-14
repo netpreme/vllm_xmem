@@ -67,3 +67,9 @@ OffloadingSpecFactory.register_spec(
     "vllm.v1.kv_offload.tiering.spec",
     "TieringOffloadingSpec",
 )
+# xmem is optional; spec resolution only imports it when the spec is selected.
+OffloadingSpecFactory.register_spec(
+    "XMemOffloadingSpec",
+    "vllm.v1.kv_offload.xmem.spec",
+    "XMemOffloadingSpec",
+)

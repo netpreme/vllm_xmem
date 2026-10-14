@@ -64,6 +64,10 @@ def build_offloading_config(
     kv_transfer_config = vllm_config.kv_transfer_config
     assert kv_transfer_config is not None
     extra_config = kv_transfer_config.kv_connector_extra_config
+    # Host the native CPU tier on the xmem MTier backend when requested. The
+    # factory resolves the spec lazily, so this is inert unless selected.
+    if vllm_config.cache_config.kv_offload_mtier:
+        extra_config = {**extra_config, "spec_name": "XMemOffloadingSpec"}
     assert kv_transfer_config.engine_id is not None
     engine_id = kv_transfer_config.engine_id
 

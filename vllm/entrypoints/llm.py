@@ -137,6 +137,10 @@ class LLM(BeamSearchOfflineMixin, PoolingOfflineMixin, OfflineInferenceMixin):
             these segments will be offloaded (e.g., {"gate_up_proj", "down_proj"}
             for MLP weights, or {"w13_weight", "w2_weight"} for MoE expert
             weights). If None or empty, all parameters are offloaded.
+        kv_offload_mtier: Whether to use XMemTensorMTier for CPU KV cache
+            tensors when the 'native' KV offloading backend is active. When
+            enabled, CPU tensors are allocated via xmem.allocate() using the
+            MTier memory backend instead of standard pinned PyTorch tensors.
         enforce_eager: Whether to enforce eager execution. If True, we will
             disable CUDA graph and always execute the model in eager mode.
             If False, we will use CUDA graph and eager execution in hybrid.
@@ -202,6 +206,7 @@ class LLM(BeamSearchOfflineMixin, PoolingOfflineMixin, OfflineInferenceMixin):
         offload_num_in_group: int = 1,
         offload_prefetch_step: int = 1,
         offload_params: set[str] | None = None,
+        kv_offload_mtier: bool = False,
         enforce_eager: bool = False,
         enable_return_routed_experts: bool = False,
         return_sampling_mask: bool = False,
@@ -318,6 +323,7 @@ class LLM(BeamSearchOfflineMixin, PoolingOfflineMixin, OfflineInferenceMixin):
             offload_num_in_group=offload_num_in_group,
             offload_prefetch_step=offload_prefetch_step,
             offload_params=offload_params or set(),
+            kv_offload_mtier=kv_offload_mtier,
             enforce_eager=enforce_eager,
             enable_return_routed_experts=enable_return_routed_experts,
             return_sampling_mask=return_sampling_mask,
