@@ -344,10 +344,12 @@ def rocm_unquantized_gemm_impl(
     )
 
     if use_skinny:
+        # wvSplitK accepts n=1..4 on gfx9/gfx10+, unlike its gfx1250-specific
+        # dispatch. Let unsupported five-token GEMMs fall through to hipBLAS.
         # The skinny kernels assume contiguous K elements. A shape-preserving
         # reshape can retain a transposed activation's non-contiguous strides.
         # Note: Only build that view inside the branches that consume it.
-        if (m == 1 or m > 8) and 0 < n <= 5:
+        if (m == 1 or m > 8) and 0 < n <= 4:
             x_view = x.reshape(-1, x.size(-1)).contiguous()
             cu_count = num_compute_units()
             out = ops.wvSplitK(weight, x_view, cu_count, bias)

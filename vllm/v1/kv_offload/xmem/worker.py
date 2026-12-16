@@ -1,103 +1,350 @@
 # SPDX-License-Identifier: Apache-2.0
-# SPDX-FileCopyrightText: Copyright contributors to the vLLM project
-"""XMem MTier worker for CPU KV offloading.
+"""Native v0.31.0 X-Mem worker with independent physical-bank striping.
 
-Hosts the CPU tier in xmem MTier remote memory (allocated via
-``xmem.allocate``) while reusing the native CPU offloading transfer engine
-(``SingleDirectionOffloadingHandler`` + driver batch copies over raw
-pointers). Upstream CPU code is untouched: this module only adapts the
-buffer-provisioning side and wraps ``XMemTensorMTier`` handles so they
-satisfy the tensor-like surface the native handlers assume.
+Scheduling and the 128-token offload layout are unchanged. Multi-bank X-Mem
+allocates independent buffers and changes only remote page addresses and DMA
+queues. This module keeps the upstream CPU handler and its descriptor mapping.
 """
 
+from dataclasses import dataclass
+
+import numpy as np
 import torch
 
-from vllm.logger import init_logger
+from vllm import _custom_ops as ops
+from vllm.utils.math_utils import cdiv
+from vllm.utils.torch_utils import PIN_MEMORY
 from vllm.v1.kv_offload.base import (
     CanonicalKVCaches,
     GPULoadStoreSpec,
-    LoadStoreSpec,
     TransferResult,
 )
-from vllm.v1.kv_offload.cpu.gpu_worker import SingleDirectionOffloadingHandler
-
-logger = init_logger(__name__)
+from vllm.v1.kv_offload.cpu.gpu_worker import (
+    SingleDirectionOffloadingHandler,
+    _new_descriptor_buffers,
+    compute_sub_block_ptrs,
+)
 
 
 class MTierTensorView:
-    """Thin adapter exposing an ``XMemTensorMTier`` as a 2D int8 tensorLike.
+    """Minimal 2-D int8 tensor-like adapter for an M-Tier remote allocation."""
 
-    The native ``SingleDirectionOffloadingHandler`` assumes the CPU buffer is
-    a ``torch.Tensor`` and reaches for ``dtype``, ``ndim``, ``device``,
-    ``shape``, ``data_ptr()`` and ``stride(0)``. ``XMemTensorMTier`` only
-    publishes ``remote_addr``, ``shape`` and ``dtype``; this adapter supplies
-    the rest. Tensor methods the handlers never call (``view``,
-    ``__getitem__``, etc.) are intentionally absent.
+    __slots__ = (
+        "_xtensor",
+        "_owner",
+        "_shape",
+        "_device",
+        "_row_stride",
+        "base_ptrs",
+        "num_banks",
+        "blocks_per_stripe",
+    )
 
-    The adapter pins the underlying ``XMemTensorMTier`` via ``_owner`` so its
-    ``__del__``-driven remote ``free`` cannot fire while vLLM still holds the
-    KV-offload buffer.
-    """
-
-    __slots__ = ("_xtensor", "_owner", "_shape", "_device", "_row_stride")
-
-    def __init__(self, xtensor, owner=None) -> None:
-        # xtensor: XMemTensorMTier (shape (num_chunks, page_bytes), dtype int8)
-        # owner: root handle whose lifetime governs the remote allocation. For
-        # a view produced by xtensor.view(...) the returned handle already
-        # holds a strong ref to its parent, so owner is None; callers may pass
-        # the root explicitly to pin it past the view handle's lifetime.
+    def __init__(
+        self, xtensor, owner=None, base_ptrs=None, num_banks=1, blocks_per_stripe=1
+    ):
         self._xtensor = xtensor
         self._owner = owner
-        shape = tuple(xtensor.shape)
-        self._shape = shape
+        self._shape = tuple(xtensor.shape)
         self._device = torch.device("cpu")
-        # Remote storage is dense row-major for our shapes; stride(0) in
-        # elements (int8 → bytes) equals shape[1].
-        self._row_stride = shape[1] if len(shape) >= 2 else 0
+        self._row_stride = self._shape[1] if len(self._shape) >= 2 else 0
+        if base_ptrs is None:
+            base_ptrs = [xtensor.remote_addr]
+        self.base_ptrs = tuple(base_ptrs)
+        self.num_banks = num_banks
+        self.blocks_per_stripe = blocks_per_stripe
+        if num_banks < 1 or len(self.base_ptrs) != num_banks:
+            raise ValueError("one independent base pointer per bank is required")
 
-    # --- surface the handlers actually touch ---
     @property
-    def dtype(self) -> torch.dtype:
-        return self._xtensor.dtype
+    def dtype(self):
+        return torch.int8
 
     @property
-    def ndim(self) -> int:
+    def ndim(self):
         return len(self._shape)
 
     @property
-    def device(self) -> torch.device:
+    def device(self):
         return self._device
 
     @property
-    def shape(self) -> torch.Size:
+    def shape(self):
         return torch.Size(self._shape)
 
-    def data_ptr(self) -> int:
-        return self._xtensor.remote_addr
+    def data_ptr(self):
+        if self.num_banks != 1:
+            raise ValueError("striped addresses require a specific bank")
+        return self.base_ptrs[0]
 
-    def stride(self, dim: int) -> int:
-        if dim == 0:
-            return self._row_stride
-        return 1
+    def stride(self, dim):
+        return self._row_stride if dim == 0 else 1
 
-    def __repr__(self) -> str:
-        return (
-            f"MTierTensorView(shape={self._shape}, dtype={self.dtype}, "
-            f"remote_addr={self._xtensor.remote_addr:#x})"
+
+def compute_striped_block_ptrs(
+    block_ids,
+    blocks_per_chunk,
+    output,
+    tensor,
+    skip_count,
+    bank_output=None,
+):
+    """Map only the remote pages to independent bank-local physical addresses."""
+    if not isinstance(tensor, MTierTensorView) or tensor.num_banks == 1:
+        # This includes all local GPU tensors, regardless of the direction.
+        compute_sub_block_ptrs(
+            block_ids,
+            blocks_per_chunk,
+            output,
+            tensor,
+            skip_count,
         )
+        return
+    assert 0 <= skip_count < blocks_per_chunk
+    expanded = (
+        block_ids[:, None] * blocks_per_chunk
+        + np.arange(blocks_per_chunk, dtype=np.uint64)[None, :]
+    ).ravel()
+    page_ids = expanded[skip_count : skip_count + len(output)].astype(np.uint64)
+    assert len(page_ids) == len(output)
+    stripe_blocks = tensor.blocks_per_stripe
+    assert stripe_blocks >= 1
+    stripe_width = tensor.num_banks * stripe_blocks
+    banks = (page_ids // stripe_blocks) % tensor.num_banks
+    local_pages = (page_ids // stripe_width) * stripe_blocks + page_ids % stripe_blocks
+    assert bank_output is not None
+    bank_output[:] = banks
+    bases = np.asarray(tensor.base_ptrs, dtype=np.uint64)
+    page_bytes = tensor._row_stride // blocks_per_chunk
+    output[:] = bases[banks] + local_pages * page_bytes
+
+
+@dataclass
+class StripedTransfer:
+    job_id: int
+    stream: object
+    start_event: torch.Event
+    end_event: torch.Event
+    num_bytes: int
+    streams: list
+    dependencies: list[torch.Event]
+    descriptor_roots: list
+
+
+class StripedOffloadingHandlerMTier(SingleDirectionOffloadingHandler):
+    """Native direct-layout copies, partitioned by independently owned banks."""
+
+    def __init__(
+        self,
+        gpu_tensors,
+        cpu_tensors,
+        blocks_per_chunk,
+        layer_refs_per_group,
+        gpu_to_cpu,
+    ):
+        self.num_banks = cpu_tensors[0].num_banks
+        super().__init__(
+            gpu_tensors=gpu_tensors,
+            cpu_tensors=cpu_tensors,
+            blocks_per_chunk=blocks_per_chunk,
+            layer_refs_per_group=layer_refs_per_group,
+            gpu_to_cpu=gpu_to_cpu,
+            canonical_layout=False,
+            host_memory_is_pinned=False,
+        )
+
+    def _fill_direct_ops(
+        self,
+        g_idx,
+        group_src,
+        group_dst,
+        group_size,
+        src_skip_count,
+        dst_skip_count,
+        all_src,
+        all_dst,
+        all_sizes,
+        op_idx,
+    ):
+        copied = 0
+        for ref in self.layer_refs_per_group[g_idx]:
+            t_idx = ref.tensor_idx
+            end = op_idx + group_size
+            src_tensor, dst_tensor = (self.src_tensors[t_idx], self.dst_tensors[t_idx])
+            src_banks = dst_banks = None
+            group_banks = self._op_banks[g_idx]
+            if self.gpu_to_cpu:
+                dst_banks = group_banks[op_idx:end]
+            else:
+                src_banks = group_banks[op_idx:end]
+            compute_striped_block_ptrs(
+                group_src,
+                self.src_blocks_per_chunk,
+                all_src[op_idx:end],
+                src_tensor,
+                src_skip_count,
+                src_banks,
+            )
+            compute_striped_block_ptrs(
+                group_dst,
+                self.dst_blocks_per_chunk,
+                all_dst[op_idx:end],
+                dst_tensor,
+                dst_skip_count,
+                dst_banks,
+            )
+            all_sizes[op_idx:end] = ref.page_size_bytes
+            copied += group_size * ref.page_size_bytes
+            op_idx = end
+        return op_idx, copied
+
+    @staticmethod
+    def _pinned_descriptors(count):
+        return tuple(
+            torch.empty(count, dtype=torch.int64, pin_memory=PIN_MEMORY)
+            for _ in range(3)
+        )
+
+    def transfer_async(self, job_id, src_spec, dst_spec):
+        src_blocks = src_spec.block_ids
+        dst_blocks = dst_spec.block_ids
+        gpu_spec = src_spec if self.gpu_to_cpu else dst_spec
+        assert isinstance(gpu_spec, GPULoadStoreSpec)
+        group_sizes = gpu_spec.group_sizes
+        block_indices = gpu_spec.block_indices
+        assert len(group_sizes) == len(self.layer_refs_per_group)
+        assert len(block_indices) == len(group_sizes)
+        num_copy_ops = self._estimate_max_copy_ops(group_sizes)
+        roots = _new_descriptor_buffers(num_copy_ops)
+        all_src, all_dst, all_sizes = [t.numpy() for t in roots]
+        op_banks = [
+            np.zeros(num_copy_ops, dtype=np.int64) for _ in self.layer_refs_per_group
+        ]
+        self._op_banks = op_banks
+        src_offset = dst_offset = op_idx = num_bytes = 0
+        for g_idx, (group_size, block_idx) in enumerate(
+            zip(group_sizes, block_indices)
+        ):
+            if group_size == 0:
+                continue
+            src_skip = block_idx % self.src_blocks_per_chunk
+            dst_skip = block_idx % self.dst_blocks_per_chunk
+            src_count = cdiv(group_size + src_skip, self.src_blocks_per_chunk)
+            dst_count = cdiv(group_size + dst_skip, self.dst_blocks_per_chunk)
+            src_end = src_offset + src_count
+            dst_end = dst_offset + dst_count
+            assert src_end <= len(src_blocks) and dst_end <= len(dst_blocks)
+            op_idx, copied = self._fill_direct_ops(
+                g_idx,
+                group_src=src_blocks[src_offset:src_end],
+                group_dst=dst_blocks[dst_offset:dst_end],
+                group_size=group_size,
+                src_skip_count=src_skip,
+                dst_skip_count=dst_skip,
+                all_src=all_src,
+                all_dst=all_dst,
+                all_sizes=all_sizes,
+                op_idx=op_idx,
+            )
+            num_bytes += copied
+            src_offset = src_end
+            dst_offset = dst_end
+        assert src_offset == len(src_blocks)
+        assert dst_offset == len(dst_blocks), (
+            dst_offset,
+            len(dst_blocks),
+            group_sizes,
+            block_indices,
+        )
+
+        compute_stream = torch.cuda.current_stream()
+        start_event = torch.Event(enable_timing=True)
+        end_event = torch.Event(enable_timing=True)
+        start_event.record(compute_stream)
+
+        streams = []
+        dependencies = []
+        descriptor_roots = [roots]
+        for bank in range(self.num_banks):
+            selected = np.fromiter(
+                {
+                    i
+                    for banks in op_banks
+                    for i in np.flatnonzero(banks[:op_idx] == bank)
+                },
+                dtype=np.int64,
+            )
+            if not len(selected):
+                continue
+            copies = self._pinned_descriptors(len(selected))
+            descriptors = (all_src, all_dst, all_sizes)
+            for target, source in zip(copies, descriptors):
+                target.numpy()[:] = source[selected]
+            descriptor_roots.append(copies)
+            stream = torch.cuda.Stream()
+            streams.append(stream)
+            stream.wait_stream(compute_stream)
+            if self._transfers:
+                stream.wait_event(self._transfers[-1].end_event)
+            with torch.cuda.stream(stream):
+                ops.swap_blocks_batch(
+                    *copies,
+                    is_src_access_order_any=not self.gpu_to_cpu,
+                )
+                dependency = torch.Event(enable_timing=True)
+                dependency.record(stream)
+                dependencies.append(dependency)
+
+        if streams:
+            join = streams[0]
+            with torch.cuda.stream(join):
+                for dep in dependencies:
+                    join.wait_event(dep)
+                end_event.record(join)
+        else:
+            stream = torch.cuda.Stream()
+            stream.wait_stream(compute_stream)
+            if self._transfers:
+                stream.wait_event(self._transfers[-1].end_event)
+            with torch.cuda.stream(stream):
+                end_event.record(stream)
+            streams.append(stream)
+
+        self._transfers.append(
+            StripedTransfer(
+                job_id=job_id,
+                stream=streams[0],
+                start_event=start_event,
+                end_event=end_event,
+                num_bytes=num_bytes,
+                streams=streams,
+                dependencies=dependencies,
+                descriptor_roots=descriptor_roots,
+            )
+        )
+        self._transfer_events[job_id] = end_event
+        return True
+
+    def get_finished(self):
+        results = []
+        while self._transfers and self._transfers[0].end_event.query():
+            transfer = self._transfers.popleft()
+            results.append(
+                TransferResult(
+                    job_id=transfer.job_id,
+                    success=True,
+                    transfer_size=transfer.num_bytes,
+                    transfer_time=(
+                        transfer.start_event.elapsed_time(transfer.end_event) * 1e-3
+                    ),
+                )
+            )
+            del self._transfer_events[transfer.job_id]
+        return results
 
 
 class XMemOffloadingWorker:
-    """OffloadingWorker hosting its CPU tier in MTier remote memory.
-
-    Mirrors ``CPUOffloadingWorker``'s structure and reuses upstream
-    ``SingleDirectionOffloadingHandler`` for both directions, with MTier
-    buffers (wrapped in ``MTierTensorView``) in place of pinned host tensors.
-    The canonical/shared-mmap layout and the Triton kernel path are not used:
-    ``host_memory_is_pinned=False`` keeps transfers on the driver batch copy
-    path (``ops.swap_blocks_batch``), which is pointer-agnostic.
-    """
+    """Native X-Mem, with explicitly selected independent bank allocations."""
 
     def __init__(
         self,
@@ -105,86 +352,120 @@ class XMemOffloadingWorker:
         blocks_per_chunk: int,
         num_cpu_chunks: int,
         bank_id: int,
-    ) -> None:
+        num_banks: int = 1,
+        blocks_per_stripe: int = 1,
+    ):
+        if blocks_per_stripe < 1:
+            raise ValueError("blocks_per_stripe must be positive")
+        self.blocks_per_stripe = blocks_per_stripe
         import xmem
 
+        num_available = xmem.mbank_count()
+        if (
+            bank_id < 0
+            or bank_id >= num_available
+            or not 1 <= num_banks <= num_available
+        ):
+            raise ValueError("invalid physical M-Tier bank selection")
         self._bank_id = bank_id
-        logger.info(
-            "XMemOffloadingWorker: allocating %d MTier tensors on bank %d...",
-            len(kv_caches.tensors),
-            bank_id,
-        )
+        bank_ids = [(bank_id + i) % num_available for i in range(num_banks)]
+        self.num_banks = num_banks
+        self._xmem_roots = []
+        gpu_tensors, cpu_tensors = [], []
+        for cache in kv_caches.tensors:
+            page_bytes = cache.page_size_bytes
+            gpu_tensors.append(cache.tensor.view(torch.int8).view((-1, page_bytes)))
+            cpu_page_bytes = page_bytes * blocks_per_chunk
+            if num_banks == 1:
+                remote = xmem.allocate(
+                    dims=(num_cpu_chunks, cpu_page_bytes),
+                    dtype=torch.int8,
+                    bank_id=bank_id,
+                )
+                self._xmem_roots.append(remote)
+                cpu_tensors.append(MTierTensorView(remote))
+            else:
+                pages_per_bank = (
+                    cdiv(
+                        num_cpu_chunks * blocks_per_chunk,
+                        num_banks * self.blocks_per_stripe,
+                    )
+                    * self.blocks_per_stripe
+                )
 
-        gpu_tensors: list[torch.Tensor] = []
-        cpu_tensors: list[MTierTensorView] = []
-        self._xmem_roots: list = []  # keep owning handles alive
+                bank_chunks = cdiv(pages_per_bank, blocks_per_chunk)
+                shape = (bank_chunks, cpu_page_bytes)
 
-        for kv_cache_tensor in kv_caches.tensors:
-            gpu_page_size_bytes = kv_cache_tensor.page_size_bytes
-            gpu_tensor = kv_cache_tensor.tensor.view(torch.int8).view(
-                (-1, gpu_page_size_bytes)
-            )
-            cpu_page_size_bytes = gpu_page_size_bytes * blocks_per_chunk
+                class _View:
+                    dtype = torch.int8
+                    # View shape is a bank's allocated rows and bytes per row.
+                    # It is not a contiguous flattened logical tensor.
+                    stride = page_bytes
+                    _unused = 1
 
-            xtensor = xmem.allocate(
-                dims=(num_cpu_chunks, cpu_page_size_bytes),
-                dtype=torch.int8,
-                bank_id=bank_id,
-            )
-            self._xmem_roots.append(xtensor)
-
-            gpu_tensors.append(gpu_tensor)
-            cpu_tensors.append(MTierTensorView(xtensor))
-
-        # host_memory_is_pinned=False forces the driver memcpy-batch path on
-        # both directions, since MTier remote addresses are not dereferenceable
-        # by Triton GPU kernels.
-        self._store_handler = SingleDirectionOffloadingHandler(
+                view = _View()
+                view.shape = shape
+                view.dtype = torch.int8
+                remotes = [
+                    xmem.allocate(
+                        dims=shape,
+                        dtype=torch.int8,
+                        bank_id=bank_ids[bank],
+                    )
+                    for bank in range(num_banks)
+                ]
+                self._xmem_roots.extend(remotes)
+                cpu_tensors.append(
+                    MTierTensorView(
+                        view,
+                        owner=remotes,
+                        base_ptrs=[r.remote_addr for r in remotes],
+                        num_banks=num_banks,
+                        blocks_per_stripe=blocks_per_stripe,
+                    )
+                )
+        common = dict(
             gpu_tensors=gpu_tensors,
             cpu_tensors=cpu_tensors,
             blocks_per_chunk=blocks_per_chunk,
             layer_refs_per_group=kv_caches.group_data_refs,
-            gpu_to_cpu=True,
-            canonical_layout=False,
-            host_memory_is_pinned=False,
         )
-        self._load_handler = SingleDirectionOffloadingHandler(
-            gpu_tensors=gpu_tensors,
-            cpu_tensors=cpu_tensors,
-            blocks_per_chunk=blocks_per_chunk,
-            layer_refs_per_group=kv_caches.group_data_refs,
-            gpu_to_cpu=False,
-            canonical_layout=False,
-            host_memory_is_pinned=False,
-        )
+        if num_banks == 1:
+            self._store_handler = SingleDirectionOffloadingHandler(
+                **common,
+                gpu_to_cpu=True,
+                canonical_layout=False,
+                host_memory_is_pinned=False,
+            )
+            self._load_handler = SingleDirectionOffloadingHandler(
+                **common,
+                gpu_to_cpu=False,
+                canonical_layout=False,
+                host_memory_is_pinned=False,
+            )
+        else:
+            self._store_handler = StripedOffloadingHandlerMTier(
+                **common,
+                gpu_to_cpu=True,
+            )
+            self._load_handler = StripedOffloadingHandlerMTier(
+                **common,
+                gpu_to_cpu=False,
+            )
 
-    # --- OffloadingWorker protocol ---
-    def submit_store(
-        self, job_id: int, src_spec: GPULoadStoreSpec, dst_spec: LoadStoreSpec
-    ) -> bool:
-        """Async GPU -> MTier."""
+    def submit_store(self, job_id, src_spec, dst_spec):
         return self._store_handler.transfer_async(job_id, src_spec, dst_spec)
 
-    def submit_load(
-        self, job_id: int, src_spec: LoadStoreSpec, dst_spec: GPULoadStoreSpec
-    ) -> bool:
-        """Async MTier -> GPU."""
+    def submit_load(self, job_id, src_spec, dst_spec):
         return self._load_handler.transfer_async(job_id, src_spec, dst_spec)
 
-    def get_finished(self) -> list[TransferResult]:
+    def get_finished(self):
         return self._store_handler.get_finished() + self._load_handler.get_finished()
 
-    def wait(self, job_ids: set[int]) -> None:
+    def wait(self, job_ids: set[int]):
         self._store_handler.wait(job_ids)
         self._load_handler.wait(job_ids)
 
-    def shutdown(self) -> None:
-        try:
-            self._store_handler.shutdown()
-        except Exception:
-            logger.exception("Failed to shut down MTier store handler")
-
-        try:
-            self._load_handler.shutdown()
-        except Exception:
-            logger.exception("Failed to shut down MTier load handler")
+    def shutdown(self):
+        self._store_handler.shutdown()
+        self._load_handler.shutdown()

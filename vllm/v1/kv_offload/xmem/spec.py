@@ -23,6 +23,12 @@ class XMemOffloadingSpec(CPUOffloadingSpec):
     def __init__(self, config: OffloadingConfig):
         super().__init__(config)
         self.bank_id: int = int(self.extra_config.get("bank_id", 0))
+        self.num_banks: int = int(self.extra_config.get("num_banks", 1))
+        self.blocks_per_stripe: int = int(self.extra_config.get("blocks_per_stripe", 1))
+        if self.blocks_per_stripe < 1:
+            raise ValueError("blocks_per_stripe must be positive")
+        if self.num_banks == 1 and self.blocks_per_stripe != 1:
+            raise ValueError("single-bank allocation requires one-block stripes")
 
     @override
     def create_worker(self, kv_caches: CanonicalKVCaches) -> OffloadingWorker:
@@ -38,15 +44,20 @@ class XMemOffloadingSpec(CPUOffloadingSpec):
         from vllm.v1.kv_offload.xmem.worker import XMemOffloadingWorker
 
         logger.info(
-            "Creating XMemOffloadingWorker: %d chunks on MTier bank %d",
+            "Creating XMemOffloadingWorker: %d chunks on MTier banks %d..%d"
+            ", %d blocks/stripe",
             self.num_chunks,
             self.bank_id,
+            self.bank_id + self.num_banks - 1,
+            self.blocks_per_stripe,
         )
         return XMemOffloadingWorker(
             kv_caches=kv_caches,
             blocks_per_chunk=self.blocks_per_chunk,
             num_cpu_chunks=self.num_chunks,
             bank_id=self.bank_id,
+            num_banks=self.num_banks,
+            blocks_per_stripe=self.blocks_per_stripe,
         )
 
     @override
