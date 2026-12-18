@@ -239,6 +239,28 @@ Mean TTFT over all 50 requests (ms; misses are 27.1-27.6 s each in every backend
 | 70% | 15 | 8,321 | 8,353 | 8,369 | 8,283 |
 | 60% | 20 | 11,022 | 11,060 | 11,099 | 11,009 |
 
+### 2g. Same runs on M-Tier built from the committed source (`HEAD` cb492c2, old gRPC protocol), kernel copy path
+
+Built into `/tmp/mtier-verify/mtier-head` (`MTIER_HEAD=1` in `tools/run_original.sh`; server on port 50051). Logs: `logs/mtier_head/`. Warm-up on, single runs, real hits = nominal and no failed stores in all 27 throughput runs. Values are working-tree M-Tier -> committed M-Tier.
+
+Load time by prompt length (ms): 1-bank 10K 30 -> 31, 50K 101 -> 102, 100K 195 -> 193; striped 24 -> 25, 76 -> 72, 136 -> 134; 7-GPU 18 -> 17, 41 -> 40, 71 -> 71. Prefill at 100K 27.3-27.4 s.
+
+| Hit | 1-bank | Striped | 7-GPU |
+|---|---|---|---|
+| 100% | 637,310 -> 637,153 | 816,404 -> 814,775 | 2,702,535 -> 2,889,400 |
+| 98% | 457,114 -> 456,542 | 526,558 -> 546,158 | 1,219,840 -> 1,227,539 |
+| 96% | 358,138 -> 355,375 | 396,990 -> 408,045 | 710,369 -> 709,899 |
+| 94% | 290,916 -> 292,479 | 319,855 -> 313,319 | 484,772 -> 486,025 |
+| 92% | 246,690 -> 246,574 | 268,031 -> 270,253 | 367,939 -> 368,149 |
+| 90% | 213,525 -> 213,043 | 227,731 -> 226,906 | 295,983 -> 296,514 |
+| 80% | 127,382 -> 127,258 | 133,011 -> 132,426 | 149,713 -> 147,520 |
+| 70% | 90,663 -> 90,626 | 93,638 -> 93,388 | 100,380 -> 100,218 |
+| 60% | 70,193 -> 70,245 | 71,820 -> 71,624 | 75,293 -> 74,968 |
+
+No performance difference beyond run-to-run variation. Multi-bank import worked on the committed build with the server on GPUs 1-7 and the client seeing GPUs 0-7.
+
+Direct 50K vs sweep, and server reuse (`logs/direct_vs_sweep/`, working-tree M-Tier, three consecutive `--prompt-k 50` runs on one server without restart), load ms: CPU 115 / 113 / 115 (sweep 115); 1-bank 101 / 103 / 102 (101); striped 75 / 72 / 71 (76); 7-GPU 41 / 41 / 40 (41). No dependence on run order or server reuse.
+
 ## 3. What is established and what is not
 
 Established by measurement:

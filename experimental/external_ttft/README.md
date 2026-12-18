@@ -12,7 +12,7 @@ These are experiment-only benchmark wrappers. Neither the original
 - **`enable_prefix_caching=False`; no `reset_prefix_cache` call.**
 - Each backend gets a new engine and new M-Tier server; GPU 0 holds one engine.
 - X-Mem: **7 physical banks** (`bank_id=1`, `blocks_per_stripe=1`), block size 128.
-- `/tmp/mtier-verify/run_v031_dma.sh`, ROCm 10.2 only.
+- `experimental/env/run.sh` (see `experimental/env/SETUP.md`), ROCm 10.2 only.
 
 ## Worker
 
@@ -61,7 +61,7 @@ It must not be silently substituted as the original set's exact rate selection.
 ## Static checks
 
 - `python -m py_compile worker.py verify_gate.py`
-- `bash /tmp/mtier-verify/run_v031_dma.sh test_observers.py` (no GPU)
+- `bash ../env/run.sh test_observers.py` (no GPU)
 - worker CLI `--dry-run` for selector and iteration tokens
 
 `test_observers.py` is a non-engine mock contract test of native class-level

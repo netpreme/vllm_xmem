@@ -1,0 +1,30 @@
+ttft_7gpu EXIT 0
+ttft_striped EXIT 0
+ttft_1bank EXIT 0
+half_7gpu_100 2889400 tokens/sec EXIT 0
+half_striped_100 814775 tokens/sec EXIT 0
+half_1bank_100 637153 tokens/sec EXIT 0
+half_7gpu_90 296514 tokens/sec EXIT 0
+half_striped_90 226906 tokens/sec EXIT 0
+half_1bank_90 213043 tokens/sec EXIT 0
+half_7gpu_60 74968 tokens/sec EXIT 0
+half_striped_60 71624 tokens/sec EXIT 0
+half_1bank_60 70245 tokens/sec EXIT 0
+half_7gpu_98 1227539 tokens/sec EXIT 0
+half_striped_98 546158 tokens/sec EXIT 0
+half_1bank_98 456542 tokens/sec EXIT 0
+half_7gpu_96 709899 tokens/sec EXIT 0
+half_striped_96 408045 tokens/sec EXIT 0
+half_1bank_96 355375 tokens/sec EXIT 0
+half_7gpu_94 486025 tokens/sec EXIT 0
+half_striped_94 313319 tokens/sec EXIT 0
+half_1bank_94 292479 tokens/sec EXIT 0
+half_7gpu_92 368149 tokens/sec EXIT 0
+half_striped_92 270253 tokens/sec EXIT 0
+half_1bank_92 246574 tokens/sec EXIT 0
+half_7gpu_80 147520 tokens/sec EXIT 0
+half_striped_80 132426 tokens/sec EXIT 0
+half_1bank_80 127258 tokens/sec EXIT 0
+half_7gpu_70 100218 tokens/sec EXIT 0
+half_striped_70 93388 tokens/sec EXIT 0
+half_1bank_70 90626 tokens/sec EXIT 0

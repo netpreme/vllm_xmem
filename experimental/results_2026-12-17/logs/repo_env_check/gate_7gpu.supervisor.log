@@ -1,0 +1,3 @@
+START 100% xmem
+COMPLETE xmem: verified_external
+ALL_GATES_PASS xmem

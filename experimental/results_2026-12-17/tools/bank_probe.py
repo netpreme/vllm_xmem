@@ -1,6 +1,6 @@
 """Drive the real XMemOffloadingWorker with the 100K load shape; no model."""
 import sys, time, json, statistics as st
-sys.path.insert(0,'/tmp/mtier-verify/runtime')
+import os as _os; sys.path.insert(0, _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "..", "..", "env", "runtime"))
 import vllm_platform_override
 import numpy as np, torch
 from vllm.v1.kv_offload.base import CanonicalKVCaches, CanonicalKVCacheTensor, CanonicalKVCacheRef, GPULoadStoreSpec

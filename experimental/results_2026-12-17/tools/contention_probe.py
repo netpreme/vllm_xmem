@@ -7,7 +7,7 @@ No vLLM engine, no M-Tier server. Uses vLLM's own batch-copy op with the same
   push  : GPU 1 -> GPU 0, issued on GPU 1        (7-GPU mode)
 """
 import sys, time, statistics as st
-sys.path.insert(0, '/tmp/mtier-verify/runtime')
+import os as _os; sys.path.insert(0, _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "..", "..", "env", "runtime"))
 import vllm_platform_override  # noqa: F401
 import torch
 from vllm import _custom_ops as ops

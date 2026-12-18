@@ -1,0 +1,4 @@
+7gpu done
+striped done
+1bank done
+cpu done

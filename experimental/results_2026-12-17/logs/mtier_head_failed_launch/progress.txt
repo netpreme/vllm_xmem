@@ -1,0 +1,6 @@
+ttft_7gpu EXIT 127
+ttft_striped EXIT 127
+ttft_1bank EXIT 127
+half_7gpu_100  EXIT 127
+half_striped_100  EXIT 127
+half_1bank_100  EXIT 127

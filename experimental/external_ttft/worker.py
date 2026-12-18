@@ -22,7 +22,7 @@ import statistics
 import sys
 import time
 
-sys.path.insert(0, "/tmp/mtier-verify/runtime")
+import os as _os; sys.path.insert(0, _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "..", "env", "runtime"))
 import vllm_platform_override  # noqa: F401
 
 from vllm import LLM, SamplingParams, TokensPrompt

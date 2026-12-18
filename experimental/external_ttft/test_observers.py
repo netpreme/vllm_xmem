@@ -4,9 +4,9 @@ import sys
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 
-sys.path.insert(0, "/tmp/mtier-verify/runtime")
+import os as _os; sys.path.insert(0, _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "..", "env", "runtime"))
 import vllm_platform_override  # noqa: F401
-sys.path.insert(0, "/home/ubuntu/joontaek/vllm_xmem/experimental/external_ttft")
+sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 import worker as w
 from vllm.distributed.kv_transfer.kv_connector.v1.offloading.scheduler import OffloadingConnectorScheduler
 from vllm.distributed.kv_transfer.kv_connector.v1.offloading.worker import OffloadingConnectorWorker

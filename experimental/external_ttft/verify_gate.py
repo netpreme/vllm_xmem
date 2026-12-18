@@ -16,9 +16,11 @@ import subprocess
 import time
 
 ROOT = Path(__file__).resolve().parents[2]
-LAUNCHER = Path('/tmp/mtier-verify/run_v031_dma.sh')
-SERVER = ROOT.parent/'memory-tier-emu-framework/build/server/server'
-CONFIG = Path('/tmp/mtier-verify/vllm_xmem_50063.json')
+ENVDIR = ROOT/'experimental/env'
+LAUNCHER = ENVDIR/'run.sh'
+MTIER_ROOT = Path(os.environ.get('MTIER_ROOT', ROOT.parent/'memory-tier-emu-framework'))
+SERVER = Path(os.environ.get('MTIER_BUILD', MTIER_ROOT/'build'))/'server/server'
+CONFIG = ENVDIR/'mtier_server.json'
 
 
 def stop(process):
@@ -76,7 +78,7 @@ def main():
                 if server.poll() is not None:
                     raise RuntimeError('New server failed to start')
                 try:
-                    with socket.create_connection(('127.0.0.1',50063),timeout=0.1):
+                    with socket.create_connection(('127.0.0.1',config['memory_pool_server_port']),timeout=0.1):
                         break
                 except OSError:
                     time.sleep(.2)

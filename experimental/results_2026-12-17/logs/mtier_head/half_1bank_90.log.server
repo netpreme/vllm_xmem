@@ -1,0 +1,49 @@
+[2026-12-18 02:31:27.720] [INFO ] /tmp/mtier-verify/mtier-head/src/server/server.cc:376: hip initialized: 7 device(s)
+[2026-12-18 02:31:27.720] [INFO ] /tmp/mtier-verify/mtier-head/src/server/server.cc:387: Retained primary context for device 0 (hip)
+[2026-12-18 02:31:27.720] [INFO ] /tmp/mtier-verify/mtier-head/src/server/server.cc:387: Retained primary context for device 1 (hip)
+[2026-12-18 02:31:27.720] [INFO ] /tmp/mtier-verify/mtier-head/src/server/server.cc:387: Retained primary context for device 2 (hip)
+[2026-12-18 02:31:27.720] [INFO ] /tmp/mtier-verify/mtier-head/src/server/server.cc:387: Retained primary context for device 3 (hip)
+[2026-12-18 02:31:27.720] [INFO ] /tmp/mtier-verify/mtier-head/src/server/server.cc:387: Retained primary context for device 4 (hip)
+[2026-12-18 02:31:27.720] [INFO ] /tmp/mtier-verify/mtier-head/src/server/server.cc:387: Retained primary context for device 5 (hip)
+[2026-12-18 02:31:27.720] [INFO ] /tmp/mtier-verify/mtier-head/src/server/server.cc:387: Retained primary context for device 6 (hip)
+[2026-12-18 02:31:27.723] [INFO ] /tmp/mtier-verify/mtier-head/src/server/server.cc:412: CPlane server listening on localhost:50051
+[2026-12-18 02:31:53.990] [INFO ] /tmp/mtier-verify/mtier-head/src/server/server.cc:75: GetBankInfo: 7 banks, 192.000000 GB each
+[2026-12-18 02:31:53.991] [INFO ] /tmp/mtier-verify/mtier-head/src/server/server.cc:153: AllocatePhysicalRegion: device=1, requested=1342177280, allocated=1342177280, region_idx=0
+[2026-12-18 02:31:54.062] [INFO ] /tmp/mtier-verify/mtier-head/src/server/server.cc:153: AllocatePhysicalRegion: device=1, requested=1342177280, allocated=1342177280, region_idx=1
+[2026-12-18 02:31:54.063] [INFO ] /tmp/mtier-verify/mtier-head/src/server/server.cc:153: AllocatePhysicalRegion: device=1, requested=1342177280, allocated=1342177280, region_idx=2
+[2026-12-18 02:31:54.065] [INFO ] /tmp/mtier-verify/mtier-head/src/server/server.cc:153: AllocatePhysicalRegion: device=1, requested=1342177280, allocated=1342177280, region_idx=3
+[2026-12-18 02:31:54.065] [INFO ] /tmp/mtier-verify/mtier-head/src/server/server.cc:153: AllocatePhysicalRegion: device=1, requested=1342177280, allocated=1342177280, region_idx=4
+[2026-12-18 02:31:54.066] [INFO ] /tmp/mtier-verify/mtier-head/src/server/server.cc:153: AllocatePhysicalRegion: device=1, requested=1342177280, allocated=1342177280, region_idx=5
+[2026-12-18 02:31:54.067] [INFO ] /tmp/mtier-verify/mtier-head/src/server/server.cc:153: AllocatePhysicalRegion: device=1, requested=1342177280, allocated=1342177280, region_idx=6
+[2026-12-18 02:31:54.069] [INFO ] /tmp/mtier-verify/mtier-head/src/server/server.cc:153: AllocatePhysicalRegion: device=1, requested=1342177280, allocated=1342177280, region_idx=7
+[2026-12-18 02:31:54.069] [INFO ] /tmp/mtier-verify/mtier-head/src/server/server.cc:153: AllocatePhysicalRegion: device=1, requested=1342177280, allocated=1342177280, region_idx=8
+[2026-12-18 02:31:54.070] [INFO ] /tmp/mtier-verify/mtier-head/src/server/server.cc:153: AllocatePhysicalRegion: device=1, requested=1342177280, allocated=1342177280, region_idx=9
+[2026-12-18 02:31:54.071] [INFO ] /tmp/mtier-verify/mtier-head/src/server/server.cc:153: AllocatePhysicalRegion: device=1, requested=1342177280, allocated=1342177280, region_idx=10
+[2026-12-18 02:31:54.072] [INFO ] /tmp/mtier-verify/mtier-head/src/server/server.cc:153: AllocatePhysicalRegion: device=1, requested=1342177280, allocated=1342177280, region_idx=11
+[2026-12-18 02:31:54.073] [INFO ] /tmp/mtier-verify/mtier-head/src/server/server.cc:153: AllocatePhysicalRegion: device=1, requested=1342177280, allocated=1342177280, region_idx=12
+[2026-12-18 02:31:54.074] [INFO ] /tmp/mtier-verify/mtier-head/src/server/server.cc:153: AllocatePhysicalRegion: device=1, requested=1342177280, allocated=1342177280, region_idx=13
+[2026-12-18 02:31:54.075] [INFO ] /tmp/mtier-verify/mtier-head/src/server/server.cc:153: AllocatePhysicalRegion: device=1, requested=1342177280, allocated=1342177280, region_idx=14
+[2026-12-18 02:31:54.076] [INFO ] /tmp/mtier-verify/mtier-head/src/server/server.cc:153: AllocatePhysicalRegion: device=1, requested=1342177280, allocated=1342177280, region_idx=15
+[2026-12-18 02:31:54.077] [INFO ] /tmp/mtier-verify/mtier-head/src/server/server.cc:153: AllocatePhysicalRegion: device=1, requested=1342177280, allocated=1342177280, region_idx=16
+[2026-12-18 02:31:54.077] [INFO ] /tmp/mtier-verify/mtier-head/src/server/server.cc:153: AllocatePhysicalRegion: device=1, requested=1342177280, allocated=1342177280, region_idx=17
+[2026-12-18 02:31:54.078] [INFO ] /tmp/mtier-verify/mtier-head/src/server/server.cc:153: AllocatePhysicalRegion: device=1, requested=1342177280, allocated=1342177280, region_idx=18
+[2026-12-18 02:31:54.079] [INFO ] /tmp/mtier-verify/mtier-head/src/server/server.cc:153: AllocatePhysicalRegion: device=1, requested=1342177280, allocated=1342177280, region_idx=19
+[2026-12-18 02:31:54.080] [INFO ] /tmp/mtier-verify/mtier-head/src/server/server.cc:153: AllocatePhysicalRegion: device=1, requested=1342177280, allocated=1342177280, region_idx=20
+[2026-12-18 02:31:54.081] [INFO ] /tmp/mtier-verify/mtier-head/src/server/server.cc:153: AllocatePhysicalRegion: device=1, requested=1342177280, allocated=1342177280, region_idx=21
+[2026-12-18 02:31:54.082] [INFO ] /tmp/mtier-verify/mtier-head/src/server/server.cc:153: AllocatePhysicalRegion: device=1, requested=1342177280, allocated=1342177280, region_idx=22
+[2026-12-18 02:31:54.083] [INFO ] /tmp/mtier-verify/mtier-head/src/server/server.cc:153: AllocatePhysicalRegion: device=1, requested=1342177280, allocated=1342177280, region_idx=23
+[2026-12-18 02:31:54.084] [INFO ] /tmp/mtier-verify/mtier-head/src/server/server.cc:153: AllocatePhysicalRegion: device=1, requested=1342177280, allocated=1342177280, region_idx=24
+[2026-12-18 02:31:54.084] [INFO ] /tmp/mtier-verify/mtier-head/src/server/server.cc:153: AllocatePhysicalRegion: device=1, requested=1342177280, allocated=1342177280, region_idx=25
+[2026-12-18 02:31:54.085] [INFO ] /tmp/mtier-verify/mtier-head/src/server/server.cc:153: AllocatePhysicalRegion: device=1, requested=1342177280, allocated=1342177280, region_idx=26
+[2026-12-18 02:31:54.086] [INFO ] /tmp/mtier-verify/mtier-head/src/server/server.cc:153: AllocatePhysicalRegion: device=1, requested=1342177280, allocated=1342177280, region_idx=27
+[2026-12-18 02:31:54.087] [INFO ] /tmp/mtier-verify/mtier-head/src/server/server.cc:153: AllocatePhysicalRegion: device=1, requested=1342177280, allocated=1342177280, region_idx=28
+[2026-12-18 02:31:54.088] [INFO ] /tmp/mtier-verify/mtier-head/src/server/server.cc:153: AllocatePhysicalRegion: device=1, requested=1342177280, allocated=1342177280, region_idx=29
+[2026-12-18 02:31:54.089] [INFO ] /tmp/mtier-verify/mtier-head/src/server/server.cc:153: AllocatePhysicalRegion: device=1, requested=1342177280, allocated=1342177280, region_idx=30
+[2026-12-18 02:31:54.090] [INFO ] /tmp/mtier-verify/mtier-head/src/server/server.cc:153: AllocatePhysicalRegion: device=1, requested=1342177280, allocated=1342177280, region_idx=31
+[2026-12-18 02:31:54.091] [INFO ] /tmp/mtier-verify/mtier-head/src/server/server.cc:153: AllocatePhysicalRegion: device=1, requested=1342177280, allocated=1342177280, region_idx=32
+[2026-12-18 02:31:54.091] [INFO ] /tmp/mtier-verify/mtier-head/src/server/server.cc:153: AllocatePhysicalRegion: device=1, requested=1342177280, allocated=1342177280, region_idx=33
+[2026-12-18 02:31:54.092] [INFO ] /tmp/mtier-verify/mtier-head/src/server/server.cc:153: AllocatePhysicalRegion: device=1, requested=1342177280, allocated=1342177280, region_idx=34
+[2026-12-18 02:31:54.093] [INFO ] /tmp/mtier-verify/mtier-head/src/server/server.cc:153: AllocatePhysicalRegion: device=1, requested=1342177280, allocated=1342177280, region_idx=35
+[2026-12-18 02:31:54.094] [INFO ] /tmp/mtier-verify/mtier-head/src/server/server.cc:153: AllocatePhysicalRegion: device=1, requested=1342177280, allocated=1342177280, region_idx=36
+[2026-12-18 02:31:54.095] [INFO ] /tmp/mtier-verify/mtier-head/src/server/server.cc:153: AllocatePhysicalRegion: device=1, requested=1342177280, allocated=1342177280, region_idx=37
+[2026-12-18 02

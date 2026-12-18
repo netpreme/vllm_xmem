@@ -1,0 +1,7 @@
+{
+    "bank_n": 7,
+    "bank_size_GB": 192,
+    "memory_pool_server_host_name": "localhost",
+    "memory_pool_server_port": 50051,
+    "server_log_file": "/tmp/mtier_server_50051.log"
+}
