@@ -1,0 +1,4 @@
+7gpu exit 0
+striped exit 0
+1bank exit 0
+cpu exit 0

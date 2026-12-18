@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
 import functools
+import os
 import time
 from collections import deque
 from collections.abc import Sequence
@@ -792,6 +793,42 @@ class SingleDirectionOffloadingHandler:
             raise sync_error
 
 
+WARMUP_LOAD_ENV = "VLLM_KV_OFFLOAD_WARMUP_LOAD"
+
+
+def warm_up_load_path(worker: OffloadingWorker, num_chunks: int = 1) -> None:
+    """Run one tiny load so the first real load pays no one-time setup.
+
+    The runtime creates the queues of a copy path on first use. Loads use a
+    path that stores do not (host-to-GPU, or the bank GPUs), so without this
+    the first load of an engine is slower by that setup. Opt-in via
+    ``VLLM_KV_OFFLOAD_WARMUP_LOAD=1``. It copies ``num_chunks`` offloaded
+    chunks (uninitialised) into GPU blocks 1..n, which no request owns yet;
+    block 0 is the null block and is left alone.
+    """
+    if os.environ.get(WARMUP_LOAD_ENV) != "1":
+        return
+    from vllm.v1.kv_offload.cpu.common import CPULoadStoreSpec
+
+    handler = worker._load_handler  # type: ignore[attr-defined]
+    num_groups = len(handler.layer_refs_per_group)
+    blocks = num_chunks * handler.src_blocks_per_chunk
+    job_id = -1
+    worker.submit_load(
+        job_id,
+        CPULoadStoreSpec(list(range(num_chunks))),
+        GPULoadStoreSpec(
+            list(range(1, blocks + 1)),
+            group_sizes=[blocks] + [0] * (num_groups - 1),
+            block_indices=[0] * num_groups,
+        ),
+    )
+    worker.wait({job_id})
+    results = worker.get_finished()
+    assert len(results) == 1 and results[0].job_id == job_id and results[0].success
+    logger.info("KV offload load path warmed up (%d chunk(s))", num_chunks)
+
+
 class CPUOffloadingWorker(OffloadingWorker):
     """OffloadingWorker for CPU offloading.
 
@@ -881,6 +918,7 @@ class CPUOffloadingWorker(OffloadingWorker):
             canonical_layout=canonical_layout,
             host_memory_is_pinned=host_memory_is_pinned,
         )
+        warm_up_load_path(self)
 
     def submit_store(
         self, job_id: int, src_spec: GPULoadStoreSpec, dst_spec: LoadStoreSpec

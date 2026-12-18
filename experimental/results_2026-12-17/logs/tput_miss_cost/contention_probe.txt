@@ -1,0 +1,4 @@
+one matmul 0.9 ms
+cpu   copy alone 0.525 s ( 57 GB/s) | compute alone 0.460 s | together: compute done 0.894 s, all done 0.894 s | sum of alone 0.985 s -> overlap saved 20% of the shorter
+pull  copy alone 0.457 s ( 66 GB/s) | compute alone 0.400 s | together: compute done 0.858 s, all done 0.858 s | sum of alone 0.858 s -> overlap saved 0% of the shorter
+push  copy alone 0.519 s ( 58 GB/s) | compute alone 0.455 s | together: compute done 0.634 s, all done 0.634 s | sum of alone 0.974 s -> overlap saved 75% of the shorter

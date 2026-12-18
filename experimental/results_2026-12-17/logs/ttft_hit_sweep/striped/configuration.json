@@ -1,0 +1,22 @@
+{
+  "prompt_tokens": 102400,
+  "pool_bytes": 137438953472,
+  "iterations_per_pass": 13,
+  "enable_prefix_caching": false,
+  "local_prefix_clear": false,
+  "hit_percent": 100,
+  "backends": "xmem",
+  "miss_count": 0,
+  "source_dma": false,
+  "length_sweep": "",
+  "hit_sweep": "100,98,96,94,92,90,80,70,60",
+  "num_banks": 7,
+  "roc_p2p_sdma_size": "128",
+  "gpu_max_hw_queues": "default",
+  "fresh_server_and_engine_per_condition": true,
+  "bank_n": 7,
+  "bank_id": 1,
+  "blocks_per_stripe": 1,
+  "worker_sha256": "ae458530ad8b0780c145ecb61ef4ad5478d96c40aa90121fbba79bfc3f900a4c",
+  "gate": "nominal hit: local=0, external=102400, computed=0, one physical completed load of 10066329600 bytes; miss: computed=102400 and no external load"
+}

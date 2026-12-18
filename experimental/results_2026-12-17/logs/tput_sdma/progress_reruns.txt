@@ -1,0 +1,12 @@
+half_striped_92_r2 243605 tokens/sec  EXIT 0
+half_1bank_94_r2 340467 tokens/sec  EXIT 0
+half_striped_80_r2 152475 tokens/sec  EXIT 0
+half_striped_98_r2 454526 tokens/sec  EXIT 0
+half_1bank_98_r2 560670 tokens/sec  EXIT 0
+half_striped_70_r2 92249 tokens/sec  EXIT 0
+half_striped_92_r3 373835 tokens/sec  EXIT 0
+half_1bank_94_r3 311269 tokens/sec  EXIT 0
+half_striped_80_r3 152553 tokens/sec  EXIT 0
+half_striped_98_r3 555358 tokens/sec  EXIT 0
+half_1bank_98_r3 474959 tokens/sec  EXIT 0
+half_striped_70_r3 92334 tokens/sec  EXIT 0

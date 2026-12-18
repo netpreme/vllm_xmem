@@ -7,6 +7,8 @@ CPU buffers are allocated in xmem MTier remote memory (via xmem.allocate)
 instead of pinned host memory.
 """
 
+import os
+
 from typing_extensions import override
 
 from vllm.logger import init_logger
@@ -25,6 +27,15 @@ class XMemOffloadingSpec(CPUOffloadingSpec):
         self.bank_id: int = int(self.extra_config.get("bank_id", 0))
         self.num_banks: int = int(self.extra_config.get("num_banks", 1))
         self.blocks_per_stripe: int = int(self.extra_config.get("blocks_per_stripe", 1))
+        # Client device index of server bank b is b + offset; None keeps every
+        # copy on the compute GPU (the previous behaviour).
+        offset = self.extra_config.get(
+            "source_dma_device_offset",
+            os.environ.get("VLLM_XMEM_SOURCE_DMA_DEVICE_OFFSET"),
+        )
+        self.source_dma_device_offset: int | None = (
+            None if offset is None else int(offset)
+        )
         if self.blocks_per_stripe < 1:
             raise ValueError("blocks_per_stripe must be positive")
         if self.num_banks == 1 and self.blocks_per_stripe != 1:
@@ -58,6 +69,7 @@ class XMemOffloadingSpec(CPUOffloadingSpec):
             bank_id=self.bank_id,
             num_banks=self.num_banks,
             blocks_per_stripe=self.blocks_per_stripe,
+            source_dma_device_offset=self.source_dma_device_offset,
         )
 
     @override

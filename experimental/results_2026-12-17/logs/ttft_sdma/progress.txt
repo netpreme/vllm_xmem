@@ -1,0 +1,4 @@
+ttft_7gpu EXIT 0
+ttft_striped EXIT 0
+ttft_1bank EXIT 0
+ttft_cpu EXIT 0

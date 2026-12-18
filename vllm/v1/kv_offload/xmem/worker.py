@@ -22,6 +22,7 @@ from vllm.v1.kv_offload.base import (
 from vllm.v1.kv_offload.cpu.gpu_worker import (
     SingleDirectionOffloadingHandler,
     _new_descriptor_buffers,
+    warm_up_load_path,
     compute_sub_block_ptrs,
 )
 
@@ -119,6 +120,26 @@ def compute_striped_block_ptrs(
     output[:] = bases[banks] + local_pages * page_bytes
 
 
+_PEER_ACCESS_ENABLED: set[tuple[int, int]] = set()
+
+
+def _enable_peer_access(peer_device: int) -> None:
+    """Let the current GPU address memory of ``peer_device`` (HIP only)."""
+    import ctypes
+
+    key = (torch.cuda.current_device(), peer_device)
+    if key in _PEER_ACCESS_ENABLED:
+        return
+    hip = ctypes.CDLL("libamdhip64.so.7")
+    status = hip.hipDeviceEnablePeerAccess(ctypes.c_int(peer_device), ctypes.c_uint(0))
+    # HIP keeps the status as a sticky last error that PyTorch would raise
+    # later; reading it clears it. 704 = hipErrorPeerAccessAlreadyEnabled.
+    hip.hipGetLastError()
+    if status not in (0, 704):
+        raise RuntimeError(f"hipDeviceEnablePeerAccess({peer_device}) failed: {status}")
+    _PEER_ACCESS_ENABLED.add(key)
+
+
 @dataclass
 class StripedTransfer:
     job_id: int
@@ -141,8 +162,20 @@ class StripedOffloadingHandlerMTier(SingleDirectionOffloadingHandler):
         blocks_per_chunk,
         layer_refs_per_group,
         gpu_to_cpu,
+        bank_devices=None,
     ):
         self.num_banks = cpu_tensors[0].num_banks
+        # Optional per-bank device indices. When given, each bank's part of a
+        # load is issued on a stream of the GPU that holds that bank, so the
+        # source GPU writes into the compute GPU instead of the compute GPU
+        # reading from every bank. Stores are unaffected: there the compute GPU
+        # already is the single source.
+        if bank_devices is not None:
+            assert not gpu_to_cpu and len(bank_devices) == self.num_banks
+        self._bank_devices = bank_devices
+        self._bank_streams: dict[int, torch.cuda.Stream] = {}
+        for bank in range(self.num_banks if bank_devices is not None else 0):
+            self._bank_stream(bank)
         super().__init__(
             gpu_tensors=gpu_tensors,
             cpu_tensors=cpu_tensors,
@@ -197,6 +230,15 @@ class StripedOffloadingHandlerMTier(SingleDirectionOffloadingHandler):
             copied += group_size * ref.page_size_bytes
             op_idx = end
         return op_idx, copied
+
+    def _bank_stream(self, bank):
+        if self._bank_devices is None:
+            return torch.cuda.Stream()
+        stream = self._bank_streams.get(bank)
+        if stream is None:
+            stream = torch.cuda.Stream(device=self._bank_devices[bank])
+            self._bank_streams[bank] = stream
+        return stream
 
     @staticmethod
     def _pinned_descriptors(count):
@@ -281,11 +323,12 @@ class StripedOffloadingHandlerMTier(SingleDirectionOffloadingHandler):
             for target, source in zip(copies, descriptors):
                 target.numpy()[:] = source[selected]
             descriptor_roots.append(copies)
-            stream = torch.cuda.Stream()
+            stream = self._bank_stream(bank)
             streams.append(stream)
             stream.wait_stream(compute_stream)
             if self._transfers:
                 stream.wait_event(self._transfers[-1].end_event)
+            # Selecting the stream also selects its device for the copy.
             with torch.cuda.stream(stream):
                 ops.swap_blocks_batch(
                     *copies,
@@ -296,7 +339,11 @@ class StripedOffloadingHandlerMTier(SingleDirectionOffloadingHandler):
                 dependencies.append(dependency)
 
         if streams:
-            join = streams[0]
+            # Timing events must live on one device: with per-bank devices the
+            # join stream is a compute-GPU stream that waits for every bank.
+            join = streams[0] if self._bank_devices is None else torch.cuda.Stream()
+            if join is not streams[0]:
+                streams.insert(0, join)
             with torch.cuda.stream(join):
                 for dep in dependencies:
                     join.wait_event(dep)
@@ -354,6 +401,7 @@ class XMemOffloadingWorker:
         bank_id: int,
         num_banks: int = 1,
         blocks_per_stripe: int = 1,
+        source_dma_device_offset: int | None = None,
     ):
         if blocks_per_stripe < 1:
             raise ValueError("blocks_per_stripe must be positive")
@@ -368,6 +416,7 @@ class XMemOffloadingWorker:
         ):
             raise ValueError("invalid physical M-Tier bank selection")
         self._bank_id = bank_id
+        compute_device = torch.cuda.current_device()
         bank_ids = [(bank_id + i) % num_available for i in range(num_banks)]
         self.num_banks = num_banks
         self._xmem_roots = []
@@ -406,14 +455,31 @@ class XMemOffloadingWorker:
                 view = _View()
                 view.shape = shape
                 view.dtype = torch.int8
-                remotes = [
-                    xmem.allocate(
-                        dims=shape,
-                        dtype=torch.int8,
-                        bank_id=bank_ids[bank],
-                    )
-                    for bank in range(num_banks)
-                ]
+                remotes = []
+                for bank in range(num_banks):
+                    if source_dma_device_offset is None:
+                        remotes.append(
+                            xmem.allocate(
+                                dims=shape,
+                                dtype=torch.int8,
+                                bank_id=bank_ids[bank],
+                            )
+                        )
+                        continue
+                    # M-Tier maps an allocation into the current device, so
+                    # allocate each bank with its own GPU selected: only then
+                    # can that GPU's engine drive the load.
+                    device = bank_ids[bank] + source_dma_device_offset
+                    with torch.cuda.device(device):
+                        _enable_peer_access(compute_device)
+                        remotes.append(
+                            xmem.allocate(
+                                dims=shape,
+                                dtype=torch.int8,
+                                bank_id=bank_ids[bank],
+                                device=f"cuda:{device}",
+                            )
+                        )
                 self._xmem_roots.extend(remotes)
                 cpu_tensors.append(
                     MTierTensorView(
@@ -451,7 +517,14 @@ class XMemOffloadingWorker:
             self._load_handler = StripedOffloadingHandlerMTier(
                 **common,
                 gpu_to_cpu=False,
+                bank_devices=(
+                    None
+                    if source_dma_device_offset is None
+                    else [b + source_dma_device_offset for b in bank_ids]
+                ),
             )
+        # One chunk per bank, so every bank's path is exercised.
+        warm_up_load_path(self, num_chunks=num_banks)
 
     def submit_store(self, job_id, src_spec, dst_spec):
         return self._store_handler.transfer_async(job_id, src_spec, dst_spec)
